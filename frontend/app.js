@@ -17,7 +17,10 @@ async function api(path, data) {
   const res = await fetch("/api/" + path, { method: data ? "POST" : "GET",
     headers: { "Content-Type": "application/json", Authorization: localStorage.getItem("token") || "" },
     body: data ? JSON.stringify(data) : undefined });
-  const out = await res.json();
+  const text = await res.text();
+  let out = {};
+  try { out = text ? JSON.parse(text) : {}; }
+  catch { throw new Error(res.ok ? "Invalid server response" : `Request failed (${res.status})`); }
   if (res.status === 401) showAuth("login");
   if (!res.ok) throw new Error(out.error);
   if (out.token) localStorage.setItem("token", out.token);

@@ -3,7 +3,10 @@ const root = path.join(__dirname, "..");
 const { PRODUCTS, CATS, COLORS, PAYMENTS, canCancel, canReturn } = vm.runInNewContext(
   fs.readFileSync(path.join(root, "shared/catalog.js"), "utf8") + ";({ PRODUCTS, CATS, COLORS, PAYMENTS, canCancel, canReturn })");
 
-const DB = process.env.VERCEL ? "/tmp/stylemind-data.json" : path.join(__dirname, "data.json");
+// On serverless platforms (read-only app directory), write to ephemeral /tmp storage.
+const DB = process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+  ? "/tmp/stylemind-data.json"
+  : path.join(__dirname, "data.json");
 const loadDb = () => {
   try {
     const parsed = fs.existsSync(DB) ? JSON.parse(fs.readFileSync(DB, "utf8")) : {};
@@ -49,10 +52,11 @@ function api(path, data, token) {
   const [name, query] = path.split("?");
   const q = new URLSearchParams(query);
   if (name === "request-otp") {
+    data = data || {};
     if (!/^[6-9]\d{9}$/.test(data.mobile)) throw new Error("Enter a valid 10-digit mobile number");
     const exists = db.users[data.mobile];
     if (data.purpose === "signup" && exists) throw new Error("This number is already registered. Please log in.");
-    if (data.purpose === "signup" && data.name.trim().length < 2) throw new Error("Enter your name");
+    if (data.purpose === "signup" && (data.name || "").trim().length < 2) throw new Error("Enter your name");
     if (data.purpose === "login" && !exists) throw new Error("No account found. Please sign up.");
     const pending = pendings[data.mobile] = { ...data, code: String(Math.floor(100000 + Math.random() * 900000)), tries: 0, until: Date.now() + 300000 };
     save();
@@ -85,7 +89,7 @@ function api(path, data, token) {
       products: PRODUCTS.filter(p => !cat || p.category === cat).sort((a, b) => b.rating - a.rating) };
   }
   if (name === "search") {
-    const want = parse(q.get("q")), asked = ["color", "style", "fabric"].filter(k => want[k]);
+    const want = parse(q.get("q") || ""), asked = ["color", "style", "fabric"].filter(k => want[k]);
     if (!Object.keys(want).length) return { products: [], understood: want };
     log(1, want);
     const score = p => (p.color === want.color) * 4 + (p.style === want.style) * 3 + (p.fabric === want.fabric);
@@ -119,7 +123,7 @@ function api(path, data, token) {
     return cartView();
   }
   if (name === "order") {
-    const address = data.address.trim(), c = cartView();
+    const address = ((data && data.address) || "").trim(), c = cartView();
     if (address.length < 10) throw new Error("Enter your full delivery address");
     if (!c.items.length) throw new Error("Your cart is empty");
     if (!PAYMENTS.includes(data.payment)) throw new Error("Choose a payment method");
@@ -163,8 +167,9 @@ function handler(req, res) {
   if (req.body !== undefined) {
     let data;
     try {
+      const body = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : req.body;
       data = req.method === "POST"
-        ? (typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body)
+        ? (typeof body === "string" ? JSON.parse(body || "{}") : body)
         : undefined;
     } catch (e) {
       return res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: e.message }));

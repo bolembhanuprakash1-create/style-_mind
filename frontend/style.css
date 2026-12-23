@@ -1,7 +1,7 @@
 :root { color-scheme: light; }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: system-ui, sans-serif; background: #f4f2ee; color: #1d1b1a; }
-header { padding-top: env(safe-area-inset-top, 0px); display: flex; flex-wrap: wrap; gap: 16px; align-items: center; padding: 12px 20px; background: #123c37; color: #fff; }
+header { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; padding: 12px 20px; padding-top: calc(12px + env(safe-area-inset-top, 0px)); background: #123c37; color: #fff; }
 header a, header .link { color: #fff; text-decoration: none; }
 .logo { font-weight: 800; font-size: 22px; }
 #search { flex: 1; display: flex; gap: 8px; min-width: 240px; }

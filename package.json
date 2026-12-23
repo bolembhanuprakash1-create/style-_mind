@@ -1,1 +1,9 @@
-{ "name": "stylemind", "scripts": { "start": "node backend/server.js" } }
+{
+  "name": "stylemind",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node backend/server.js"
+  }
+}

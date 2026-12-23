@@ -6,7 +6,7 @@
   ],
   "functions": {
     "api/index.js": {
-      "includeFiles": "{shared/**,frontend/**}"
+      "includeFiles": "{shared,frontend}/**"
     }
   }
 }
