@@ -3,10 +3,18 @@ const root = path.join(__dirname, "..");
 const { PRODUCTS, CATS, COLORS, PAYMENTS, canCancel, canReturn } = vm.runInNewContext(
   fs.readFileSync(path.join(root, "shared/catalog.js"), "utf8") + ";({ PRODUCTS, CATS, COLORS, PAYMENTS, canCancel, canReturn })");
 
-const DB = path.join(__dirname, "data.json");
-const db = fs.existsSync(DB) ? JSON.parse(fs.readFileSync(DB)) : { users: {}, sessions: {} };
+const DB = process.env.VERCEL ? "/tmp/stylemind-data.json" : path.join(__dirname, "data.json");
+const loadDb = () => {
+  try {
+    const parsed = fs.existsSync(DB) ? JSON.parse(fs.readFileSync(DB, "utf8")) : {};
+    return { users: parsed.users || {}, sessions: parsed.sessions || {}, pendings: parsed.pendings || {} };
+  } catch {
+    return { users: {}, sessions: {}, pendings: {} };
+  }
+};
+const db = loadDb();
 const save = () => fs.writeFileSync(DB, JSON.stringify(db));
-const pendings = {};
+const pendings = db.pendings;
 
 function parse(text) {
   const t = text.toLowerCase().replace(/-/g, " ").replace(/t ?shirt/g, "tshirt").replace("gray", "grey")
@@ -47,6 +55,7 @@ function api(path, data, token) {
     if (data.purpose === "signup" && data.name.trim().length < 2) throw new Error("Enter your name");
     if (data.purpose === "login" && !exists) throw new Error("No account found. Please sign up.");
     const pending = pendings[data.mobile] = { ...data, code: String(Math.floor(100000 + Math.random() * 900000)), tries: 0, until: Date.now() + 300000 };
+    save();
     return { demo_otp: pending.code };
   }
   if (name === "verify-otp") {
@@ -136,7 +145,7 @@ function api(path, data, token) {
 const FILES = { "/": "frontend/index.html", "/style.css": "frontend/style.css", "/app.js": "frontend/app.js", "/catalog.js": "shared/catalog.js" };
 const TYPES = { html: "text/html", css: "text/css", js: "text/javascript" };
 
-http.createServer((req, res) => {
+function handler(req, res) {
   const url = req.url;
   if (!url.startsWith("/api/")) {
     const file = FILES[url.split("?")[0]];
@@ -144,15 +153,40 @@ http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": TYPES[file.split(".").pop()] + "; charset=utf-8" });
     return res.end(fs.readFileSync(path.join(root, file)));
   }
-  let raw = "";
-  req.on("data", c => { raw += c; if (raw.length > 1e5) req.destroy(); });
-  req.on("end", () => {
+  const respond = data => {
     let status = 200, out;
     try {
-      const data = req.method === "POST" ? JSON.parse(raw || "{}") : undefined;
       out = api(url.slice(5), data, req.headers.authorization);
     } catch (e) { status = e.status || 400; out = { error: e.message }; }
     res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(out));
+  };
+  if (req.body !== undefined) {
+    let data;
+    try {
+      data = req.method === "POST"
+        ? (typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body)
+        : undefined;
+    } catch (e) {
+      return res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: e.message }));
+    }
+    return respond(data);
+  }
+  let raw = "";
+  req.on("data", c => { raw += c; if (raw.length > 1e5) req.destroy(); });
+  req.on("end", () => {
+    let data;
+    try {
+      data = req.method === "POST" ? JSON.parse(raw || "{}") : undefined;
+    } catch (e) {
+      return res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: e.message }));
+    }
+    respond(data);
   });
-}).listen(process.env.PORT || 3000, () => console.log("Open http://localhost:" + (process.env.PORT || 3000)));
+}
+
+if (require.main === module) {
+  http.createServer(handler).listen(process.env.PORT || 3000, () => console.log("Open http://localhost:" + (process.env.PORT || 3000)));
+}
+
+module.exports = handler;
 
